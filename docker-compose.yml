@@ -1,0 +1,55 @@
+version: '3.8'
+
+services:
+  # 1. The Message Queue & State Store
+  redis:
+    image: redis:alpine
+    container_name: piston_redis
+    ports:
+      - "6379:6379"
+
+  # 2. The API Gateway (Accepts requests, handles WebSockets)
+  api:
+    build: ./backend/api
+    container_name: piston_api
+    ports:
+      - "4000:4000"
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      - redis
+    networks:
+      - piston-net
+
+  # 3. The Execution Engine (Spins up Docker containers)
+  worker:
+    build: ./backend/worker
+    container_name: piston_worker
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    volumes:
+      # CRITICAL: Allows worker to spawn sibling containers
+      - /var/run/docker.sock:/var/run/docker.sock 
+    depends_on:
+      - redis
+    networks:
+      - piston-net
+
+  # 4. Frontend
+  frontend:
+    build: ./frontend/nextjs-app
+    container_name: piston_frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:4000
+    depends_on:
+      - api
+    networks:
+      - piston-net
+
+networks:
+  piston-net:
+    driver: bridge
